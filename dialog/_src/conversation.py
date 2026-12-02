@@ -39,7 +39,8 @@ from etils import epy
 
 with epy.lazy_imports():
   # pylint: disable=g-import-not-at-top
-  import IPython.display
+  # Optional Colab dependency; omitted from BUILD deps.
+  import IPython.display  # pyrefly: ignore[missing-import]
   from dialog._src import widget as widget_lib
   from dialog._src import streaming
 
