@@ -157,7 +157,7 @@ class _MCPToolBase[_McpT: pydantic.BaseModel]:
   DIALOG_CLS: ClassVar[Callable[[], type[conversation.Chunk]]]
 
   @classmethod
-  def _from_data(cls, data: ToolLike) -> Self | None:
+  def _from_data(cls, data: ToolLike, **fields: Any) -> Self | None:
     """Converts a tool definition to MCP tool."""
     if isinstance(data, str):
       # pyrefly: ignore[bad-return]
@@ -176,7 +176,7 @@ class _MCPToolBase[_McpT: pydantic.BaseModel]:
       raise ValueError(
           f'Extra MCP fields not allowed: {sorted(extra)}, for {data}.'
       )
-    return cls(data)
+    return cls(data, **fields)
 
   @classmethod
   def is_data_supported_without_doubt(cls, data: Any) -> bool:
@@ -193,7 +193,9 @@ class _MCPToolBase[_McpT: pydantic.BaseModel]:
 
   @property
   def full_json(self) -> epy.typing.JsonDict:
-    return self.data.model_dump(exclude_none=True)
+    # `by_alias` keeps the MCP Json names (`inputSchema`,...): mcp>=2 models
+    # use snake_case attributes with camelCase aliases.
+    return self.data.model_dump(exclude_none=True, by_alias=True)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -211,13 +213,13 @@ class _MCPTool(_MCPToolBase['mcp.Tool'], Tool):
       data['inputSchema'] = {}
       self = super()._from_data(data)
       assert self is not None
-      self.data.inputSchema = None  # pyrefly: ignore[bad-assignment]
+      setattr(self.data, _mcp_field_name(self.data, 'inputSchema'), None)
       return self
     return super()._from_data(data)
 
   @property
   def def_json(self) -> epy.typing.JsonDict:  # pyrefly: ignore[bad-override]
-    json = self.data.model_dump(exclude_none=True)
+    json = self.data.model_dump(exclude_none=True, by_alias=True)
 
     # TODO(epot): Normalization / conversion of Json.
 
@@ -230,6 +232,7 @@ class _MCPTool(_MCPToolBase['mcp.Tool'], Tool):
         'title',
         'icons',
         'meta',
+        '_meta',
         'execution',
     ):
       _ = json.pop(field, None)
@@ -285,15 +288,25 @@ class _MCPToolResponse(_MCPToolBase['mcp.types.CallToolResult'], ToolResponse):
   MCP_CLS = staticmethod(lambda: mcp.types.CallToolResult)
   DIALOG_CLS = staticmethod(lambda: conversation.ToolResponse)
 
+  # `name` is not a `CallToolResult` field. mcp<2 keeps it as an extra field,
+  # mcp>=2 silently drops unknown fields, so a `name` given in the Json is kept
+  # here.
+  response_name: str | None = None
+
   @classmethod
-  def _from_data(cls, data: ToolResponseLike) -> Self | None:
-    if isinstance(data, dict) and 'content' not in data:
+  def _from_data(  # pyrefly: ignore[bad-override]
+      cls, data: ToolResponseLike
+  ) -> Self | None:
+    fields = {}
+    if isinstance(data, dict):
       data = dict(data)
-      data['content'] = []
-    return super()._from_data(data)
+      data.setdefault('content', [])
+      if 'name' in data:
+        fields['response_name'] = data.pop('name')
+    return super()._from_data(data, **fields)
 
   def __post_init__(self):
-    if 'name' not in self.data.model_extra:  # pyrefly: ignore[not-iterable]
+    if self.name is None:
       raise ValueError(
           'ToolResponse requires a `name` field matching the ToolCall.\nGot:'
           f' {self.data!r}'
@@ -301,19 +314,47 @@ class _MCPToolResponse(_MCPToolBase['mcp.types.CallToolResult'], ToolResponse):
     # MCP standard also supports `content` but only `structuredContent` is
     # supported by Gemma.
     # Could eventually auto-convert `content` to `structuredContent` ?
-    if self.data.structuredContent is None:
+    if self.response is None:
       raise ValueError(
           'ToolResponse requires a `structuredContent` field.\nGot:'
           f' {self.data!r}'
       )
 
   @property
+  def name(self) -> str | None:  # pyrefly: ignore[bad-override]
+    if self.response_name is not None:
+      return self.response_name
+    return (self.data.model_extra or {}).get('name')
+
+  @property
+  def full_json(self) -> epy.typing.JsonDict:
+    return {'name': self.name, **super().full_json}
+
+  @property
   def response(self) -> epy.typing.JsonDict:  # pyrefly: ignore[bad-override]
-    return self.data.structuredContent  # pyrefly: ignore[bad-return]
+    # pyrefly: ignore[bad-return]
+    return getattr(self.data, _mcp_field_name(self.data, 'structuredContent'))
 
   @property
   def is_error(self) -> bool:  # pyrefly: ignore[bad-override]
-    return self.data.isError
+    return getattr(self.data, _mcp_field_name(self.data, 'isError'))
+
+
+def _mcp_field_name(data: pydantic.BaseModel, json_name: str) -> str:
+  """Returns the attribute name of the MCP field serialized as `json_name`.
+
+  mcp<2 models use the camelCase Json names as attributes (`inputSchema`),
+  mcp>=2 models use snake_case attributes with camelCase aliases
+  (`input_schema`).
+
+  Args:
+    data: The MCP model.
+    json_name: The field name in the MCP Json.
+  """
+  for field_name, field in type(data).model_fields.items():
+    if json_name in (field_name, field.alias):
+      return field_name
+  raise AttributeError(f'{type(data).__name__} has no field {json_name!r}')
 
 
 def response_to_compact_repr(json: epy.typing.JsonDict) -> str:
