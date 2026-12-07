@@ -141,7 +141,9 @@ class Primitive(text_grammar.Leaf):
         return self.text.removeprefix(quote).removesuffix(quote)
       case 'number':
         # TODO(epot): int vs float
-        if '.' in self.text:
+        # Floats can be written with a fraction and/or an exponent (e.g.
+        # `str(1e-05) == '1e-05'`).
+        if any(c in self.text for c in '.eE'):
           return float(self.text)
         else:
           return int(self.text)
@@ -224,7 +226,7 @@ def _parser() -> lark.Lark:
       STRING: QUOTE STRING_CONTENT QUOTE
       STRING_CONTENT: /.*?/s
 
-      NUMBER: /-?\d+(\.\d+)?/
+      NUMBER: /-?\d+(\.\d+)?([eE][+-]?\d+)?/
       BOOL: "true" | "false"
       NULL: "null"
 
