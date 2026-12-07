@@ -80,7 +80,11 @@ class Image(auto_register.RegisterSubclasses[ImageLike]):
     if self.missing:
       return ''
 
-    img_bytes, mime_type = _pil_to_bytes_and_mime(self.small_pil)
+    # `small_pil` may be a resized copy, which loses the original `.format`,
+    # so the format is read from the full image.
+    img_bytes, mime_type = _pil_to_bytes_and_mime(
+        self.small_pil, img_format=self.full_pil.format
+    )
 
     img_b64 = base64lib.b64encode(img_bytes).decode('utf-8')
     return f'data:{mime_type};base64,{img_b64}'
@@ -255,25 +259,59 @@ class _MissingImage(Image):
 #   """Image data from MCP."""
 
 
-def _pil_to_bytes_and_mime(img: PIL.Image.Image) -> tuple[bytes, str]:
-  """Converts a PIL image to bytes and mime type."""
+# Modes which can be saved as JPEG as-is.
+_JPEG_MODES = ('RGB', 'L', 'CMYK')
+# Modes which can be saved as PNG as-is.
+_PNG_MODES = ('1', 'L', 'LA', 'P', 'RGB', 'RGBA', 'I;16', 'I')
+
+
+def _has_alpha(img: PIL.Image.Image) -> bool:
+  """Returns whether the image has transparency."""
+  if img.mode in ('RGBA', 'LA', 'PA', 'RGBa', 'La'):
+    return True
+  return img.mode == 'P' and 'transparency' in img.info
+
+
+def _pil_to_bytes_and_mime(
+    img: PIL.Image.Image,
+    *,
+    img_format: str | None = None,
+) -> tuple[bytes, str]:
+  """Converts a PIL image to bytes and mime type.
+
+  Args:
+    img: The image to encode.
+    img_format: The original format of the image (e.g. `PNG`). Defaults to
+      `img.format`. When unknown (in-memory or resized images), images with
+      transparency are encoded as PNG, others as JPEG.
+
+  Returns:
+    The encoded bytes and the associated mime type.
+  """
   img_bytes = io.BytesIO()
 
-  img_format = img.format
-  if img_format is None:
-    img_format = 'JPEG'
+  img_format = (img_format or img.format or '').upper()
+  if img_format not in ('JPEG', 'PNG', 'WEBP'):
+    img_format = 'PNG' if _has_alpha(img) else 'JPEG'
 
-  if img_format.upper() == 'JPEG':
+  # JPEG does not support transparency nor palette/16-bit modes.
+  if img_format == 'JPEG' and img.mode not in _JPEG_MODES:
+    if _has_alpha(img):
+      img_format = 'PNG'
+    else:
+      img = img.convert('RGB')
+  if img_format == 'PNG' and img.mode not in _PNG_MODES:
+    img = img.convert('RGBA' if _has_alpha(img) else 'RGB')
+
+  if img_format == 'JPEG':
     img.save(img_bytes, format='JPEG', quality=_QUALITY)
     mime_type = 'image/jpeg'
-  elif img_format.upper() == 'PNG':
+  elif img_format == 'PNG':
     img.save(img_bytes, format='PNG', optimize=True)
     mime_type = 'image/png'
-  elif img_format.upper() == 'WEBP':
+  else:  # WEBP
+    if img.mode not in ('RGB', 'RGBA'):
+      img = img.convert('RGBA' if _has_alpha(img) else 'RGB')
     img.save(img_bytes, format='WEBP', quality=_QUALITY)
     mime_type = 'image/webp'
-  else:
-    img = img.convert('RGB')
-    img.save(img_bytes, format='JPEG', quality=_QUALITY)
-    mime_type = 'image/jpeg'
   return img_bytes.getvalue(), mime_type
