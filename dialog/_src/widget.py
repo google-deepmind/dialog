@@ -16,7 +16,8 @@
 
 import anywidget  # pyrefly: ignore[missing-import]
 from dialog._src import resources
-import traitlets
+# Optional Colab dependency; omitted from BUILD deps.
+import traitlets  # pyrefly: ignore[missing-import]
 
 
 class Conversation(anywidget.AnyWidget):
