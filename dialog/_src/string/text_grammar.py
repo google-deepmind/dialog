@@ -484,11 +484,12 @@ def span(
   """Returns a span."""
   if isinstance(class_, str):
     class_ = [class_]
-  class_ = ' '.join(class_)
+  class_ = html.escape(' '.join(class_), quote=True)
 
   attrs = []
   for k, v in kwargs.items():
-    attrs.append(f'{k}="{v}"')
+    escaped_v = html.escape(str(v), quote=True)
+    attrs.append(f'{k}="{escaped_v}"')
   attrs = ' '.join(attrs)
 
   def _apply(text: str | Node | list[str | Node]) -> str:

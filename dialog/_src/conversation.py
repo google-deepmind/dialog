@@ -499,7 +499,8 @@ class Audio(Chunk, mixin_utils.AddRepr):
 
   def as_html(self) -> str:
     """Returns the HTML of the chunk."""
-    return f'<audio controls src="{self.data.html_src}"></audio>'
+    src = html.escape(self.data.html_src, quote=True)
+    return f'<audio controls src="{src}"></audio>'
 
 
 class Image(Chunk, mixin_utils.AddRepr):
@@ -535,7 +536,8 @@ class Image(Chunk, mixin_utils.AddRepr):
     """Returns the HTML of the chunk."""
     if self.data.missing:
       return '<img class="missing" src="" />'
-    return f'<img src="{self.data.html_src}" />'
+    src = html.escape(self.data.html_src, quote=True)
+    return f'<img src="{src}" />'
 
 
 class Tool(Chunk, mixin_utils.AddRepr):
@@ -691,7 +693,7 @@ class ControlToken(mixin_utils.AddRepr, Chunk):
     parts = []
     if self.ICON:
       parts.append(self.ICON.as_html())
-    parts.append(self.name)
+    parts.append(html.escape(self.name, quote=True))
 
     text = ' '.join(parts)
     return f'<span class="control-token">{text}</span>'

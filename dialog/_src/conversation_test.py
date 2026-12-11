@@ -81,3 +81,63 @@ def test_parse():
       ),
   )
   assert conv.as_text() == _STR
+
+
+def test_control_token_as_html_escapes_name():
+  token = dialog.ControlToken(name='<img src=x onerror="alert(1)">')
+  rendered = token.as_html()
+
+  assert '<img' not in rendered
+  assert (
+      '<span class="control-token">'
+      '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;'
+      '</span>'
+  ) == rendered
+
+
+def test_conversation_str_tool_call_as_html_escapes_payload():
+  payload = '<img src=x onerror=alert(1)>'
+  text = (
+      '<|turn>model\n'
+      f'<|tool_call>call:search{{q:<|"|>{payload}<|"|>}}<tool_call|><turn|>'
+  )
+
+  conv_str_html = dialog.ConversationStr(text).as_html()
+  assert '<img' not in conv_str_html
+  assert '&lt;img src=x onerror=alert(1)&gt;' in conv_str_html
+
+  conv_html = dialog.Conversation(text).as_html()
+  assert '<img' not in conv_html
+  assert '&lt;img src=x onerror=alert(1)&gt;' in conv_html
+
+
+def test_conversation_str_invalid_tool_call_escapes_reason_attribute():
+  text = (
+      '<|turn>model\n'
+      '<|tool_call>call:search{"<img src=x onerror=alert(1)>}<tool_call|>'
+      '<turn|>'
+  )
+  rendered = dialog.ConversationStr(text).as_html()
+
+  assert '<img' not in rendered
+  assert 'onerror=alert(1)>' not in rendered
+  assert '&lt;img' in rendered
+
+
+def test_conversation_tool_response_mcp_as_html_escapes_payload():
+  conv = dialog.Conversation(
+      dialog.Model(
+          dialog.ToolResponse({
+              'name': 'fetch_<script>',
+              'structuredContent': {
+                  'html': '<img src=x onerror="alert(1)">',
+              },
+          }),
+      ),
+  )
+  rendered = conv.as_html()
+
+  assert '<script>' not in rendered
+  assert '<img' not in rendered
+  assert '&lt;script&gt;' in rendered
+  assert '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;' in rendered

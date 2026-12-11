@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import dataclasses
+import html
 
 from etils import epy
 
@@ -55,10 +56,11 @@ class Icon(IconBase):
       return f'<span class="title-icon">{self.as_html(root=False)}</span>'
 
     if self.tooltip:
-      tooltip = f'title="{self.tooltip}"'
+      tooltip = f'title="{html.escape(self.tooltip, quote=True)}"'
     else:
       tooltip = ''
-    return f'<span {tooltip}>{self.emoji}</span>'
+    emoji = html.escape(self.emoji, quote=True)
+    return f'<span {tooltip}>{emoji}</span>'
 
 
 class IconSet(IconBase):
@@ -106,7 +108,9 @@ def collapsible(
 ) -> str:
   """Returns a collapsible HTML element."""
   open_str = 'open' if open else ''
-  class_str = f'class="{class_}"' if class_ else ''
+  class_str = (
+      f'class="{html.escape(class_, quote=True)}"' if class_ else ''
+  )
   if not isinstance(content, str):
     content = ''.join(content)
   return _COLLAPSIBLE_TEMPLATE.format(
@@ -126,10 +130,11 @@ def summary(
     is_collapsed: bool | None = None,
 ) -> str:
   """Returns the HTML of the summary."""
-  parts = [title]
+  parts = [html.escape(title, quote=True)]
 
   if subtitle:
-    parts.append(f'<span class="subtitle">{subtitle}</span>')
+    escaped_subtitle = html.escape(subtitle, quote=True)
+    parts.append(f'<span class="subtitle">{escaped_subtitle}</span>')
 
   if icons and icons.icons:
     parts.append(icons.as_html())
@@ -174,19 +179,23 @@ _TYPE_TO_CLASS = {
 def _json_to_html(json: epy.typing.Json) -> str:
   """Returns the HTML of the JSON."""
   if isinstance(json, str):
-    if '"' in json:
-      return f'"<span class="json-string">{json}</span>"'
+    has_quote = '"' in json
+    escaped = html.escape(json, quote=True)
+    if has_quote:
+      return f'"<span class="json-string">{escaped}</span>"'
     else:
-      return f'<span class="json-string">"{json}"</span>'
+      return f'<span class="json-string">"{escaped}"</span>'
   elif isinstance(json, tuple(_TYPE_TO_CLASS)):
     class_ = _TYPE_TO_CLASS[type(json)]
-    return f'<span class="{class_}">{json}</span>'
+    escaped = html.escape(str(json), quote=True)
+    return f'<span class="{class_}">{escaped}</span>'
   elif isinstance(json, dict):
     items = []
     for k, v in json.items():
+      escaped_key = html.escape(str(k), quote=True)
       items.append(
           '<div class="json-item">'
-          f'<span class="json-key">{k}</span>: {_json_to_html(v)}'
+          f'<span class="json-key">{escaped_key}</span>: {_json_to_html(v)}'
           '</div>'
       )
     items = '\n'.join(items)
