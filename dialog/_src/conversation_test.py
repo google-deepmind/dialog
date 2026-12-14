@@ -141,3 +141,19 @@ def test_conversation_tool_response_mcp_as_html_escapes_payload():
   assert '<img' not in rendered
   assert '&lt;script&gt;' in rendered
   assert '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;' in rendered
+
+
+def test_conversation_str_ending_with_tool_call():
+  conv = dialog.Conversation(
+      dialog.User('What time is it?'),
+      dialog.Model(
+          dialog.ToolCall({'name': 'get_time', 'arguments': {'tz': 'UTC'}})
+      ),
+  )
+  text = conv.as_text()
+  assert text.endswith('<tool_call|><|tool_response>')
+
+  # The prompt returned by `as_text()` can be parsed and displayed directly.
+  assert text.as_conversation().as_text() == text
+  assert 'class="invalid"' not in text.as_html()
+  assert dialog.Conversation(text).as_text() == text

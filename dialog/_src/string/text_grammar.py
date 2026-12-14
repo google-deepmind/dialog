@@ -223,11 +223,18 @@ class Tag(Tree):
     if isinstance(content, tool_grammar.ToolContent):
       return content.as_conversation(kind=self.name)
     elif isinstance(content, Tree):
-      return [
-          c.as_conversation()
-          for c in content.children
-          if not isinstance(c, Role)
-      ]
+      children = [c for c in content.children if not isinstance(c, Role)]
+      # `Conversation.as_text()` ends the prompt with an empty
+      # `<|tool_response>` when the last model turn ends with a tool call.
+      # This is the slot for the upcoming tool response, not a chunk.
+      if (
+          self.name == tags.Tags.TURN.name
+          and self.role == conversation.Model.ROLE
+          and children
+          and isinstance(children[-1], PendingToolResponse)
+      ):
+        children = children[:-1]
+      return [c.as_conversation() for c in children]
     else:
       raise ValueError(f'Unknown content type: {type(content)}')
 
@@ -305,6 +312,15 @@ class Token(Leaf):
     return cls()  # pylint: disable=no-value-for-parameter  # pyrefly: ignore[bad-return, missing-argument]
 
 
+class PendingToolResponse(Token):
+  """Empty trailing `<|tool_response>` (waiting for the tool response)."""
+
+  def as_conversation(self) -> conversation.Text:
+    raise ValueError(
+        f'Empty {self.text!r} is only supported at the end of a model turn.'
+    )
+
+
 class Transformer(lark.Transformer):
   """Transformer for the conversation grammar."""
 
@@ -336,6 +352,9 @@ class Transformer(lark.Transformer):
     start, *content = items
     end = Text(text='')  # Invisible node to match the structure.
     assert isinstance(start, Token)
+    if start.name == tags.Tags.TOOL_RESPONSE.name and not content:
+      # Prompt ending with `<|tool_response>` after a tool call.
+      return PendingToolResponse(text=start.text)
     content = _make_tag_content(content, start.name)
     return Tag(
         name=start.name,
