@@ -57,15 +57,15 @@ class StreamHandler:
         and text.endswith(tuple(t.close for t in _TAGS))
     ):
       assert not self.data
-      self.widget.stream_add_final_html = _str_to_final_html(text)
+      self._add_final_html(_str_to_final_html(text))
     # Standard case: Add text at the top level.
     elif not self.tag and text not in (t.open for t in _TAGS):
       assert not self.data
-      self.widget.stream_add_final_html = html.escape(text)
+      self._add_final_html(html.escape(text))
     # Closing tag: Finalize the current chunk.
     elif self.tag and text.endswith(self.tag.close):
       self.data += text
-      self.widget.stream_add_final_html = _str_to_final_html(self.data)
+      self._add_final_html(_str_to_final_html(self.data))
       self.widget.stream_replace_tmp_html = ''
       self.data = ''
       self.tag = None
@@ -84,6 +84,18 @@ class StreamHandler:
       )
     else:  # Unexpected case.
       raise RuntimeError('Should never happen.')
+
+  def _add_final_html(self, html_str: str) -> None:
+    """Appends `html_str` to the streamed response in the widget."""
+    assert self.widget is not None
+    # The frontend appends `stream_add_final_html` on every trait change, but
+    # traitlets only notifies (and syncs) when the new value differs from the
+    # old one. Repeated chunks (e.g. `'\n'`, `'\n'`) would otherwise be
+    # silently dropped from the display, so reset the trait first. The
+    # frontend appending an empty string is a no-op.
+    if self.widget.stream_add_final_html == html_str:
+      self.widget.stream_add_final_html = ''
+    self.widget.stream_add_final_html = html_str
 
 
 def _str_to_final_html(data: str) -> str:
