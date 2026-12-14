@@ -141,3 +141,28 @@ def test_conversation_tool_response_mcp_as_html_escapes_payload():
   assert '<img' not in rendered
   assert '&lt;script&gt;' in rendered
   assert '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;' in rendered
+
+
+def test_stream_repeated_chunks_are_not_dropped():
+  stream = dialog.Stream()
+  widget = dialog.Model(stream).as_widget()
+
+  # Mimic the frontend, which appends `stream_add_final_html` on each change.
+  displayed = []
+  widget.observe(
+      lambda change: displayed.append(change['new']),
+      names='stream_add_final_html',
+  )
+
+  chunks = ['Line 1', '\n', '\n', 'ha', 'ha', '!']
+  for chunk in chunks:
+    stream.add(chunk)
+
+  assert ''.join(displayed) == 'Line 1\n\nhaha!'
+
+  # Two identical tool calls in a row must both be displayed.
+  displayed.clear()
+  tool_call = '<|tool_call>call:get_time{}<tool_call|>'
+  stream.add(tool_call)
+  stream.add(tool_call)
+  assert len([html for html in displayed if html]) == 2
