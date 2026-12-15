@@ -219,7 +219,10 @@ def _parser() -> lark.Lark:
 
       item: KEY COLON value
 
-      KEY: CNAME
+      # Keys are written verbatim by `tool_helper._json_to_text` (no quotes),
+      # so any character which isn't a structural token is accepted (e.g.
+      # `$defs`, `$ref`, `max-results`, `x.y`, `2d`,...).
+      KEY: /[^:{}\[\],<>]+/
 
       STRING: QUOTE STRING_CONTENT QUOTE
       STRING_CONTENT: /.*?/s
